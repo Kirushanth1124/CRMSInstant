@@ -3,10 +3,10 @@ using Car_Rental_Management.Models;
 using Car_Rental_Management.ViewModels;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Hosting;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using System.IO;
-using Microsoft.AspNetCore.Hosting;
 using System;
 
 namespace Car_Rental_Management.Controllers
@@ -35,11 +35,11 @@ namespace Car_Rental_Management.Controllers
         {
             if (!ModelState.IsValid) return View(model);
 
-            var inputUsername = model.Username?.Trim().ToLower();
-            var inputPassword = model.Password?.Trim();
+            var username = model.Username?.Trim().ToLower();
+            var password = model.Password?.Trim();
 
-            // Hardcoded admin login
-            if (inputUsername == "admin" && inputPassword == "admin123")
+            // Hardcoded admin
+            if (username == "admin" && password == "admin123")
             {
                 HttpContext.Session.SetInt32("UserId", 0);
                 HttpContext.Session.SetString("Username", "admin");
@@ -48,31 +48,29 @@ namespace Car_Rental_Management.Controllers
                 return RedirectToAction("Dashboard", "Admin");
             }
 
-            var user = _db.Users.FirstOrDefault(u =>
-                u.Username.ToLower() == inputUsername &&
-                u.Password == inputPassword); // ⚠ plain text password
-
-            if (user != null)
+            var user = _db.Users.FirstOrDefault(u => u.Username.ToLower() == username && u.Password == password);
+            if (user == null)
             {
-                HttpContext.Session.SetInt32("UserId", user.UserId);
-                HttpContext.Session.SetString("Username", user.Username);
-                HttpContext.Session.SetString("Role", user.Role);
-                HttpContext.Session.SetString("ProfileImageUrl", user.ProfileImageUrl ?? "/images/default-profile.png");
-
-                if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
-                    return Redirect(returnUrl);
-
-                return user.Role switch
-                {
-                    "Admin" => RedirectToAction("Dashboard", "Admin"),
-                    "Staff" => RedirectToAction("Dashboard", "Staff"),
-                    "Customer" => RedirectToAction("Dashboard", "Customer"),
-                    _ => RedirectToAction("Login")
-                };
+                ModelState.AddModelError("", "Invalid username or password");
+                return View(model);
             }
 
-            ModelState.AddModelError(string.Empty, "Invalid username or password");
-            return View(model);
+            // Set session
+            HttpContext.Session.SetInt32("UserId", user.UserId);
+            HttpContext.Session.SetString("Username", user.Username);
+            HttpContext.Session.SetString("Role", user.Role);
+            HttpContext.Session.SetString("ProfileImageUrl", user.ProfileImageUrl ?? "/images/default-profile.png");
+
+            if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
+                return Redirect(returnUrl);
+
+            return user.Role switch
+            {
+                "Admin" => RedirectToAction("Dashboard", "Admin"),
+                "Staff" => RedirectToAction("Dashboard", "Staff"),
+                "Customer" => RedirectToAction("Dashboard", "Customer"),
+                _ => RedirectToAction("Login")
+            };
         }
 
         // ------------------- REGISTER -------------------
@@ -86,8 +84,7 @@ namespace Car_Rental_Management.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Register(RegisterViewModel model)
         {
-            if (!ModelState.IsValid)
-                return View(model);
+            if (!ModelState.IsValid) return View(model);
 
             if (_db.Users.Any(u => u.Username.ToLower() == model.Username.Trim().ToLower()))
             {
@@ -95,11 +92,11 @@ namespace Car_Rental_Management.Controllers
                 return View(model);
             }
 
-            var user = new Models.User
+            var user = new User
             {
                 FullName = model.FullName.Trim(),
                 Username = model.Username.Trim(),
-                Password = model.Password.Trim(), // ⚠ plaintext password
+                Password = model.Password.Trim(),
                 Email = model.Email.Trim(),
                 PhoneNumber = model.PhoneNumber.Trim(),
                 Role = "Customer",
@@ -114,26 +111,20 @@ namespace Car_Rental_Management.Controllers
             HttpContext.Session.SetString("Role", user.Role);
             HttpContext.Session.SetString("ProfileImageUrl", user.ProfileImageUrl);
 
-            // ✅ Redirect directly to Customer Dashboard
             return RedirectToAction("Dashboard", "Customer");
         }
 
-<<<<<<< HEAD
-        // GET: /Account/ForgotPassword
+        // ------------------- FORGOT PASSWORD -------------------
         public IActionResult ForgotPassword()
         {
             return View(new ForgotPasswordViewModel());
         }
 
-        // POST: /Account/ForgotPassword
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ForgotPassword(ForgotPasswordViewModel model)
         {
-            if (!ModelState.IsValid)
-            {
-                return View(model);
-            }
+            if (!ModelState.IsValid) return View(model);
 
             var user = _db.Users.FirstOrDefault(u =>
                 u.Username.ToLower() == model.Username.Trim().ToLower() &&
@@ -145,17 +136,15 @@ namespace Car_Rental_Management.Controllers
                 return View(model);
             }
 
-            // Update password (⚠️ hashing recommended)
             user.Password = model.NewPassword.Trim();
             _db.Users.Update(user);
             await _db.SaveChangesAsync();
 
-            // Set session
             HttpContext.Session.SetInt32("UserId", user.UserId);
             HttpContext.Session.SetString("Username", user.Username);
             HttpContext.Session.SetString("Role", user.Role);
+            HttpContext.Session.SetString("ProfileImageUrl", user.ProfileImageUrl ?? "/images/default-profile.png");
 
-            // Redirect based on role
             return user.Role switch
             {
                 "Admin" => RedirectToAction("Dashboard", "Admin"),
@@ -165,12 +154,7 @@ namespace Car_Rental_Management.Controllers
             };
         }
 
-        // GET: /Account/Logout
-
-=======
-
         // ------------------- LOGOUT -------------------
->>>>>>> c368554 (Register Page Features Added, Book Car Image Errord Fixed,payment Methods Additioanal Details Added, Modern Nav bar Fixed For Home page and Customer User Journey pages, Customer Profile Created)
         public IActionResult Logout()
         {
             HttpContext.Session.Clear();
@@ -220,15 +204,13 @@ namespace Car_Rental_Management.Controllers
             var user = await _db.Users.FindAsync(userId.Value);
             if (user == null) return RedirectToAction("Login");
 
-            if (!ModelState.IsValid)
-                return View(model);
+            if (!ModelState.IsValid) return View(model);
 
-            // Update image if uploaded
+            // Update profile image if uploaded
             if (model.ProfileImage != null && model.ProfileImage.Length > 0)
             {
                 var uploadFolder = Path.Combine(_webHostEnvironment.WebRootPath, "images/uploads");
-                if (!Directory.Exists(uploadFolder))
-                    Directory.CreateDirectory(uploadFolder);
+                if (!Directory.Exists(uploadFolder)) Directory.CreateDirectory(uploadFolder);
 
                 var fileName = Guid.NewGuid().ToString() + Path.GetExtension(model.ProfileImage.FileName);
                 var filePath = Path.Combine(uploadFolder, fileName);
@@ -247,12 +229,10 @@ namespace Car_Rental_Management.Controllers
             user.Email = model.Email;
             user.PhoneNumber = model.PhoneNumber;
 
-            _db.Update(user);
+            _db.Users.Update(user);
             await _db.SaveChangesAsync();
 
-            // ✅ Redirect to Profile after success
             return RedirectToAction("Profile");
         }
-
     }
 }
